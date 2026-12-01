@@ -4,6 +4,7 @@ from django.conf import settings
 from django.contrib.auth.models import Group, User
 from rest_framework.authentication import BaseAuthentication
 from rest_framework.exceptions import AuthenticationFailed
+from api.models.usuario_model import Usuario
 
 jwks_client = PyJWKClient(settings.SUPABASE_JWKS_URL)
 
@@ -43,7 +44,7 @@ class SupabaseAuthentication(BaseAuthentication):
             raise AuthenticationFailed('Token de Supabase inválido.')
 
         supabase_uid = payload.get('sub')
-        email = payload.get('email', '')
+        email = (payload.get('email') or '').strip().lower()
 
         if not supabase_uid:
             raise AuthenticationFailed('El token no contiene un usuario.')
@@ -53,14 +54,27 @@ class SupabaseAuthentication(BaseAuthentication):
             defaults={'email': email},
         )
 
-        # El rol sale de la base de datos (Groups), NO del token.
-        grupo_actual = user.groups.filter(name__in=ROLES).first()
-        if grupo_actual is None:
-            grupo, _ = Group.objects.get_or_create(name=ROL_POR_DEFECTO)
-            user.groups.add(grupo)
-            rol = ROL_POR_DEFECTO
+        if email and user.email != email:
+            user.email = email
+            user.save(update_fields=['email'])
+
+        perfil = Usuario.objects.filter(email__iexact=email).first() if email else None
+        user.usuario = perfil
+
+        if perfil and perfil.rol:
+            rol_bd = perfil.rol.strip().lower()
+            rol = rol_bd if rol_bd in ROLES else ROL_POR_DEFECTO
         else:
-            rol = grupo_actual.name
+            grupo_actual = user.groups.filter(name__in=ROLES).first()
+            rol = grupo_actual.name if grupo_actual else ROL_POR_DEFECTO
+
+        grupos_otros = user.groups.filter(name__in=ROLES).exclude(name=rol)
+        if grupos_otros.exists():
+            user.groups.remove(*grupos_otros)
+
+        if not user.groups.filter(name=rol).exists():
+            grupo, _ = Group.objects.get_or_create(name=rol)
+            user.groups.add(grupo)
 
         user.rol = rol
 
