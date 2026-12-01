@@ -1,4 +1,5 @@
 import axios from 'axios';
+import api from '../api/axios';
 import { supabase } from '../lib/supabaseClient';
 
 const rawApiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/';
