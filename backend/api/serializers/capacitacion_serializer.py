@@ -58,6 +58,7 @@ class CreateCapacitacionSerializer(serializers.ModelSerializer):
             "horas_duracion",
             "planeacion",
             "centro_trabajo",
+            "estado",
         ]
 
     def validate_nombre_taller(self, value):
@@ -105,6 +106,7 @@ class ListCapacitacionSerializer(serializers.ModelSerializer):
             "horas_duracion",
             "planeacion",
             "centro_trabajo_nombre",
+            "estado",
         ]
 
 
@@ -123,6 +125,7 @@ class DetailCapacitacionSerializer(serializers.ModelSerializer):
             "horas_duracion",
             "planeacion",
             "centro_trabajo",
+            "estado",
         ]
 
 
@@ -157,6 +160,7 @@ class UpdateCapacitacionSerializer(serializers.ModelSerializer):
             "fecha_taller",
             "horas_duracion",
             "planeacion",
+            "estado",
         ]
 
     def validate_nombre_taller(self, value):
