@@ -122,39 +122,37 @@ const LandingPage = () => {
     setRegError('');
     setRegSuccess('');
 
+    const nombreEmpresa = regForm.nombre_empresa.trim();
+    const rfcLimpio = regForm.rfc.trim().toUpperCase();
     const dominioLimpio = regForm.dominio_correo.trim().toLowerCase().replace(/^@/, '');
+    const nombreAdmin = regForm.nombre_admin.trim();
     const emailLimpio = regForm.email_admin.trim().toLowerCase();
+
+    const rfcRegex = /^([A-ZÑ&]{3,4})\d{6}([A-Z\d]{3})$/;
+    if (!rfcRegex.test(rfcLimpio)) {
+      setRegError('El RFC no tiene un formato válido (12 o 13 caracteres).');
+      return;
+    }
 
     if (!emailLimpio.endsWith(`@${dominioLimpio}`)) {
       setRegError(`El correo del administrador debe terminar en @${dominioLimpio}`);
       return;
     }
 
+    if (regForm.password_admin.length < 8) {
+      setRegError('La contraseña debe tener al menos 8 caracteres.');
+      return;
+    }
+
     setRegLoading(true);
     try {
-      const { data: authData, error: authError } = await supabase.auth.signUp({
-        email: emailLimpio,
-        password: regForm.password_admin,
-        options: {
-          data: {
-            nombre: regForm.nombre_admin.trim(),
-            rol: 'administrador',
-            plan: selectedPlan?.id || 'pro',
-          },
-        },
-      });
-
-      if (authError) {
-        throw new Error(authError.message);
-      }
-
       await api.post('v1/empresa/create/', {
-        nombre: regForm.nombre_empresa.trim(),
-        rfc: regForm.rfc.trim().toUpperCase(),
+        nombre: nombreEmpresa,
+        rfc: rfcLimpio,
         dominio_correo: dominioLimpio,
-        nombre_admin: regForm.nombre_admin.trim(),
+        nombre_admin: nombreAdmin,
         email_admin: emailLimpio,
-        supabase_uid: authData?.user?.id || '',
+        password_admin: regForm.password_admin,
         plan_suscripcion: selectedPlan?.id || 'pro',
         ciclo_facturacion: billingCycle,
       });
