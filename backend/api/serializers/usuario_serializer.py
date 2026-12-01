@@ -1,3 +1,5 @@
+import os
+import requests
 import re
 from rest_framework import serializers
 from api.models.usuario_model import Usuario
@@ -48,6 +50,43 @@ class CreateUsuarioSerializer(serializers.ModelSerializer):
         extra_kwargs = {
             "empresa": {"required": False, "allow_null": True},
         }
+
+    def create(self, validated_data):
+        email = validated_data["email"]
+        password_plana = validated_data["password_hash"]
+        nombre = validated_data.get("nombre", "")
+        rol = validated_data.get("rol", "usuario")
+
+        supabase_url = os.environ.get("SUPABASE_URL", "").rstrip("/")
+        service_key = os.environ.get("SUPABASE_SERVICE_ROLE_KEY", "")
+
+        if supabase_url and service_key:
+            resp = requests.post(
+                f"{supabase_url}/auth/v1/admin/users",
+                headers={
+                    "apikey": service_key,
+                    "Authorization": f"Bearer {service_key}",
+                    "Content-Type": "application/json",
+                },
+                json={
+                    "email": email,
+                    "password": password_plana,
+                    "email_confirm": True,
+                    "user_metadata": {
+                        "nombre": nombre,
+                        "rol": rol,
+                    },
+                },
+                timeout=10,
+            )
+            if resp.status_code not in (200, 201):
+                error_msg = resp.json().get("msg") or resp.json().get("message") or resp.text
+                if "already been registered" not in error_msg.lower():
+                    raise serializers.ValidationError({
+                        "email": f"No se pudo registrar en Supabase Auth: {error_msg}"
+                    })
+
+        return Usuario.objects.create(**validated_data)
 
     def validate_nombre(self, value):
         nombre_limpio = value.strip()
