@@ -7,7 +7,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 
-import axios from 'axios';
+import api from '../api/axios';
 import { supabase } from '../lib/supabaseClient';
 import dashboardScreenshot from '../assets/DashboardPhoto.png'; 
 
@@ -148,7 +148,7 @@ const LandingPage = () => {
         throw new Error(authError.message);
       }
 
-      await axios.post('v1/empresa/create/', {
+      await api.post('v1/empresa/create/', {
         nombre: regForm.nombre_empresa.trim(),
         rfc: regForm.rfc.trim().toUpperCase(),
         dominio_correo: dominioLimpio,
