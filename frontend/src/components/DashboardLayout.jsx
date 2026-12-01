@@ -138,10 +138,6 @@ export default function DashboardLayout() {
           </h2>
 
           <div className="flex items-center gap-4">
-            <button className="p-2 text-slate-500 hover:text-[#1E3A5F] transition-colors relative">
-              <Bell size={20} />
-              <span className="absolute top-1.5 right-1.5 w-2 h-2 bg-red-500 rounded-full"></span>
-            </button>
             
             {/* BOTÓN DE USUARIO CON DROPDOWN */}
             <div className="relative">
