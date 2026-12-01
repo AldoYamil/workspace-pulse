@@ -6,7 +6,7 @@ from .centro_trabajo_serializer import DetailCentroTrabajoSerializer
 
 EMAIL_REGEX = r'^[a-zA-Z0-9_.+-]+@[a-zA-Z0-9-]+\.[a-zA-Z0-9-.]+$'
 
-ROLES_PERMITIDOS = ["administrador", "gerente_rh", "asistente_rh"]
+ROLES_PERMITIDOS = ["administrador", "gerente_rh", "asistente_rh", "usuario"]
 
 
 ## CRUD USUARIO
@@ -45,6 +45,9 @@ class CreateUsuarioSerializer(serializers.ModelSerializer):
             "centro_trabajo",
         ]
         read_only_fields = ("id",)
+        extra_kwargs = {
+            "empresa": {"required": False, "allow_null": True},
+        }
 
     def validate_nombre(self, value):
         nombre_limpio = value.strip()
@@ -71,13 +74,15 @@ class CreateUsuarioSerializer(serializers.ModelSerializer):
         return rol_limpio
 
     def validate(self, attrs):
-        empresa = attrs.get("empresa")
         centro_trabajo = attrs.get("centro_trabajo")
 
-        if centro_trabajo and empresa and centro_trabajo.empresa != empresa:
-            raise serializers.ValidationError({
-                "centro_trabajo": "El centro de trabajo seleccionado no pertenece a la empresa especificada."
-            })
+        if centro_trabajo:
+            attrs["empresa"] = centro_trabajo.empresa
+        elif not attrs.get("empresa"):
+            request = self.context.get("request")
+            perfil = getattr(request.user, "usuario", None) if request else None
+            if perfil and getattr(perfil, "empresa", None):
+                attrs["empresa"] = perfil.empresa
 
         return attrs
 
@@ -87,7 +92,6 @@ class CreateUsuarioSerializer(serializers.ModelSerializer):
 
 ## READ
 
-## List
 ## List
 class ListUsuarioSerializer(serializers.ModelSerializer):
     centro_trabajo = DetailCentroTrabajoSerializer(read_only=True)
@@ -159,6 +163,9 @@ class UpdateUsuarioSerializer(serializers.ModelSerializer):
             "empresa",
             "centro_trabajo",
         ]
+        extra_kwargs = {
+            "empresa": {"required": False, "allow_null": True},
+        }
 
     def validate_nombre(self, value):
         nombre_limpio = value.strip()
@@ -189,13 +196,13 @@ class UpdateUsuarioSerializer(serializers.ModelSerializer):
         return rol_limpio
 
     def validate(self, attrs):
-        empresa = attrs.get("empresa", self.instance.empresa if self.instance else None)
-        centro_trabajo = attrs.get("centro_trabajo", self.instance.centro_trabajo if self.instance else None)
+        centro_trabajo = attrs.get(
+            "centro_trabajo",
+            self.instance.centro_trabajo if self.instance else None,
+        )
 
-        if centro_trabajo and empresa and centro_trabajo.empresa != empresa:
-            raise serializers.ValidationError({
-                "centro_trabajo": "El centro de trabajo seleccionado no pertenece a la empresa especificada."
-            })
+        if centro_trabajo:
+            attrs["empresa"] = centro_trabajo.empresa
 
         return attrs
 
