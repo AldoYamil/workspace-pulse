@@ -59,6 +59,10 @@ class CreateCapacitacionSerializer(serializers.ModelSerializer):
             "planeacion",
             "centro_trabajo",
             "estado",
+            "asistentes",
+            "total_asignados",
+            "evidencia_url",
+            "descripcion",
         ]
 
     def validate_nombre_taller(self, value):
@@ -126,6 +130,10 @@ class DetailCapacitacionSerializer(serializers.ModelSerializer):
             "planeacion",
             "centro_trabajo",
             "estado",
+            "asistentes",
+            "total_asignados",
+            "evidencia_url",
+            "descripcion",
         ]
 
 
@@ -161,6 +169,10 @@ class UpdateCapacitacionSerializer(serializers.ModelSerializer):
             "horas_duracion",
             "planeacion",
             "estado",
+            "asistentes",
+            "total_asignados",
+            "evidencia_url",
+            "descripcion",
         ]
 
     def validate_nombre_taller(self, value):
