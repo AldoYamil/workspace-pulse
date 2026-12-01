@@ -1074,9 +1074,9 @@ export default function OrgManagement() {
                         className="w-full border p-2.5 rounded-xl text-sm border-slate-200 focus:outline-none focus:border-[#1E3A5F]"
                       >
                         <option value="">Seleccione un Rol...</option>
-                        <option value="empleado">Empleado</option>
+                        <option value="gerente_rh">Gerente RH</option>
                         <option value="administrador">Administrador</option>
-                        <option value="supervisor">Supervisor</option>
+                        <option value="asistente_rh">asistente_rh</option>
                       </select>
                     </div>
                     <div>
