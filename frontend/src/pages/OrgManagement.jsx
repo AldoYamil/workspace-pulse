@@ -1076,7 +1076,7 @@ export default function OrgManagement() {
                         <option value="">Seleccione un Rol...</option>
                         <option value="gerente_rh">Gerente RH</option>
                         <option value="administrador">Administrador</option>
-                        <option value="asistente_rh">asistente_rh</option>
+                        <option value="asistente_rh">Asistente RH</option>
                       </select>
                     </div>
                     <div>
