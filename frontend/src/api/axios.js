@@ -1,7 +1,13 @@
 import axios from 'axios';
 import { supabase } from '../lib/supabaseClient';
 
-const rawApiUrl = import.meta.env.VITE_API_URL || 'http://127.0.0.1:8000/api/';
+const envUrl = (import.meta.env.VITE_API_URL || '').trim();
+const rawApiUrl = envUrl.startsWith('http')
+  ? envUrl
+  : import.meta.env.PROD
+    ? 'https://workspace-pulse.onrender.com/api/'
+    : 'http://127.0.0.1:8000/api/';
+
 const baseURL = `${rawApiUrl.replace(/\/+$/, '')}/`;
 
 const api = axios.create({
@@ -11,7 +17,6 @@ const api = axios.create({
   },
 });
 
-// Agrega el token de Supabase a las peticiones del backend.
 api.interceptors.request.use(async (config) => {
   if (!supabase) return config;
 
