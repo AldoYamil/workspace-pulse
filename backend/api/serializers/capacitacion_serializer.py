@@ -1,10 +1,11 @@
 from rest_framework import serializers
-from django.utils import timezone
 from api.models.capacitacion_model import Capacitacion
 from api.models.planeacion_model import Planeacion
 from api.models.centro_trabajo_model import Centro_trabajo
 from .planeacion_serializer import DetailPlaneacionSerializer
 from .centro_trabajo_serializer import DetailCentroTrabajoSerializer
+
+ESTADOS_PERMITIDOS = ("programado", "completado", "cancelado")
 
 
 ## CREATE
@@ -48,10 +49,16 @@ class CreateCapacitacionSerializer(serializers.ModelSerializer):
             "does_not_exist": "El centro de trabajo especificado no existe."
         }
     )
+    estado = serializers.CharField(required=False, default="programado")
+    asistentes = serializers.IntegerField(required=False, min_value=0, default=0)
+    total_asignados = serializers.IntegerField(required=False, min_value=1, default=10)
+    descripcion = serializers.CharField(required=False, allow_blank=True, default="")
+    evidencia_url = serializers.URLField(required=False, allow_blank=True, allow_null=True)
 
     class Meta:
         model = Capacitacion
         fields = [
+            "id",
             "nombre_taller",
             "instructor",
             "fecha_taller",
@@ -64,6 +71,7 @@ class CreateCapacitacionSerializer(serializers.ModelSerializer):
             "evidencia_url",
             "descripcion",
         ]
+        read_only_fields = ("id",)
 
     def validate_nombre_taller(self, value):
         if len(value.strip()) < 5:
@@ -78,6 +86,14 @@ class CreateCapacitacionSerializer(serializers.ModelSerializer):
                 "El nombre del instructor debe tener al menos 3 caracteres."
             )
         return value.strip()
+
+    def validate_estado(self, value):
+        estado_limpio = value.strip().lower()
+        if estado_limpio not in ESTADOS_PERMITIDOS:
+            raise serializers.ValidationError(
+                f"Estado no válido. Opciones permitidas: {', '.join(ESTADOS_PERMITIDOS)}."
+            )
+        return estado_limpio
 
     def validate(self, attrs):
         centro_trabajo = attrs.get("centro_trabajo")
@@ -97,21 +113,39 @@ class CreateCapacitacionSerializer(serializers.ModelSerializer):
 
 # List
 class ListCapacitacionSerializer(serializers.ModelSerializer):
-    planeacion = DetailPlaneacionSerializer(read_only=True)
-    centro_trabajo_nombre = serializers.ReadOnlyField(source='centro_trabajo.nombre')
+    planeacion = serializers.SerializerMethodField()
+    centro_trabajo_nombre = serializers.SerializerMethodField()
 
     class Meta:
         model = Capacitacion
         fields = [
             "id",
             "nombre_taller",
+            "descripcion",
             "instructor",
             "fecha_taller",
             "horas_duracion",
             "planeacion",
+            "centro_trabajo",
             "centro_trabajo_nombre",
             "estado",
+            "asistentes",
+            "total_asignados",
+            "evidencia_url",
         ]
+
+    def get_planeacion(self, obj):
+        if not obj.planeacion_id or not obj.planeacion:
+            return None
+        return {
+            "id": obj.planeacion.id,
+            "titulo": getattr(obj.planeacion, "titulo", f"Plan #{obj.planeacion.id}"),
+        }
+
+    def get_centro_trabajo_nombre(self, obj):
+        if not obj.centro_trabajo_id or not obj.centro_trabajo:
+            return ""
+        return getattr(obj.centro_trabajo, "nombre", "")
 
 
 # Detail
@@ -159,21 +193,33 @@ class UpdateCapacitacionSerializer(serializers.ModelSerializer):
         queryset=Planeacion.objects.all(),
         required=False
     )
+    centro_trabajo = serializers.PrimaryKeyRelatedField(
+        queryset=Centro_trabajo.objects.all(),
+        required=False
+    )
+    estado = serializers.CharField(required=False)
+    asistentes = serializers.IntegerField(required=False, min_value=0)
+    total_asignados = serializers.IntegerField(required=False, min_value=1)
+    descripcion = serializers.CharField(required=False, allow_blank=True)
+    evidencia_url = serializers.URLField(required=False, allow_blank=True, allow_null=True)
 
     class Meta:
         model = Capacitacion
         fields = [
+            "id",
             "nombre_taller",
             "instructor",
             "fecha_taller",
             "horas_duracion",
             "planeacion",
+            "centro_trabajo",
             "estado",
             "asistentes",
             "total_asignados",
             "evidencia_url",
             "descripcion",
         ]
+        read_only_fields = ("id",)
 
     def validate_nombre_taller(self, value):
         if value and len(value.strip()) < 5:
@@ -181,7 +227,24 @@ class UpdateCapacitacionSerializer(serializers.ModelSerializer):
                 "El nombre del taller debe tener al menos 5 caracteres."
             )
         return value.strip() if value else value
-    
+
+    def validate_instructor(self, value):
+        if value and len(value.strip()) < 3:
+            raise serializers.ValidationError(
+                "El nombre del instructor debe tener al menos 3 caracteres."
+            )
+        return value.strip() if value else value
+
+    def validate_estado(self, value):
+        if not value:
+            return value
+        estado_limpio = value.strip().lower()
+        if estado_limpio not in ESTADOS_PERMITIDOS:
+            raise serializers.ValidationError(
+                f"Estado no válido. Opciones permitidas: {', '.join(ESTADOS_PERMITIDOS)}."
+            )
+        return estado_limpio
+
     def validate(self, attrs):
         centro_trabajo = attrs.get("centro_trabajo")
         planeacion = attrs.get("planeacion")
