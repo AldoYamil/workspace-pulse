@@ -418,10 +418,33 @@ class SimularEncuestasMasivasView(APIView):
             fk_campana_riesgo = "campana_evaluacion" if "campana_evaluacion" in campos_riesgo else "campana"
 
             areas = list(Area.objects.all())
-            guias = list(GuiaReferencia.objects.all())
+            guias = list(GuiaReferencia.objects.all())[:6]
             if not areas or not guias:
                 return Response(
                     {"detail": "No hay áreas o guías registradas para simular."},
+                    status=status.HTTP_400_BAD_REQUEST,
+                )
+
+            # Precargar preguntas y contextos fuera del bucle para evitar consultas repetidas
+            preguntas_por_guia = {
+                g.id: list(Pregunta.objects.filter(guia_referencia_id=g.id))
+                for g in guias
+            }
+            combinaciones = []
+            for idx_area, area in enumerate(areas):
+                for guia in guias:
+                    pregs = preguntas_por_guia.get(guia.id, [])
+                    if not pregs:
+                        continue
+                    campana, _, centro, puesto, touchpoint = _resolver_contexto(
+                        area_id=area.id, guia_id=guia.id
+                    )
+                    if campana and centro and puesto and touchpoint:
+                        combinaciones.append((idx_area, area, guia, pregs, campana, centro, puesto, touchpoint))
+
+            if not combinaciones:
+                return Response(
+                    {"detail": "No hay combinaciones válidas de área, guía, puesto y touchpoint."},
                     status=status.HTTP_400_BAD_REQUEST,
                 )
 
@@ -433,112 +456,94 @@ class SimularEncuestasMasivasView(APIView):
             ]
 
             ahora = timezone.now()
-            total_creados = 0
-
             campos_eval = {f.name: f for f in Respuesta_evaluacion._meta.fields}
             campo_fecha_eval = next(
                 (c for c in ("fecha_respuesta", "fecha_creacion", "created_at", "fecha") if c in campos_eval),
                 None,
             )
 
+            # Repartir exactamente la cantidad solicitada entre las combinaciones
+            evaluaciones_pendientes = []
+            respuestas_por_eval = []
+            ponderados_por_comb = {}
+
+            for i in range(cantidad):
+                idx_area, area, guia, pregs, campana, centro, puesto, touchpoint = combinaciones[i % len(combinaciones)]
+                _, pesos = perfiles_por_area[idx_area % len(perfiles_por_area)]
+
+                respuestas_sim = []
+                detalles_item = []
+                for p in pregs:
+                    valor = random.choices([1, 2, 3, 4, 5], weights=pesos, k=1)[0]
+                    ponderado = round((valor - 1) * 2.5, 2)
+                    respuestas_sim.append({"pregunta_id": p.id, "valor": valor})
+                    detalles_item.append((p, valor, ponderado))
+                    ponderados_por_comb.setdefault((campana.id, area.id, puesto.id), []).append(ponderado)
+
+                kwargs_eval = {
+                    "respuesta": json.dumps(respuestas_sim, ensure_ascii=False),
+                    "campana": campana,
+                    "centro_trabajo": centro,
+                    "puesto": puesto,
+                    "touchpoint": touchpoint,
+                    "area": area,
+                }
+                if campo_fecha_eval:
+                    kwargs_eval[campo_fecha_eval] = ahora - timedelta(days=random.randint(0, 175))
+
+                evaluaciones_pendientes.append(Respuesta_evaluacion(**kwargs_eval))
+                respuestas_por_eval.append(detalles_item)
+
             with transaction.atomic():
+                evaluaciones_creadas = Respuesta_evaluacion.objects.bulk_create(evaluaciones_pendientes, batch_size=500)
+
                 detalles_totales = []
-
-                for idx_area, area in enumerate(areas):
-                    _, pesos = perfiles_por_area[idx_area % len(perfiles_por_area)]
-                    for guia in guias[:6]:
-                        preguntas = list(Pregunta.objects.filter(guia_referencia_id=guia.id))
-                        if not preguntas:
-                            continue
-
-                        campana, _, centro, puesto, touchpoint = _resolver_contexto(
-                            area_id=area.id, guia_id=guia.id
-                        )
-                        if not campana or not centro or not puesto or not touchpoint:
-                            continue
-
-                        lote = max(1, cantidad // max(1, len(areas) * min(len(guias), 6)))
-
-                        for i in range(lote):
-                            dias_atras = random.randint(0, 175)
-                            fecha_sim = ahora - timedelta(days=dias_atras)
-
-                            evaluacion = Respuesta_evaluacion.objects.create(
-                                respuesta="[]",
-                                campana=campana,
-                                centro_trabajo=centro,
-                                puesto=puesto,
-                                touchpoint=touchpoint,
-                                area=area,
-                            )
-
-                            if campo_fecha_eval:
-                                Respuesta_evaluacion.objects.filter(id=evaluacion.id).update(
-                                    **{campo_fecha_eval: fecha_sim}
-                                )
-
-                            respuestas_sim = []
-                            for p in preguntas:
-                                valor = random.choices([1, 2, 3, 4, 5], weights=pesos, k=1)[0]
-                                ponderado = round((valor - 1) * 2.5, 2)
-                                respuestas_sim.append({"pregunta_id": p.id, "valor": valor})
-
-                                kwargs_det = {fk_resp_detalle: evaluacion, "pregunta": p}
-                                if "valor_ponderado" in columnas_detalle:
-                                    kwargs_det["valor_ponderado"] = ponderado
-                                for candidato in ("valor_respuesta", "valor", "puntuacion", "respuesta_num"):
-                                    if candidato in columnas_detalle:
-                                        kwargs_det[candidato] = valor
-                                        break
-                                detalles_totales.append(DetalleRespuesta(**kwargs_det))
-
-                            evaluacion.respuesta = json.dumps(respuestas_sim, ensure_ascii=False)
-                            evaluacion.save(update_fields=["respuesta"])
-                            total_creados += 1
-
+                for eval_obj, detalles_item in zip(evaluaciones_creadas, respuestas_por_eval):
+                    for p, valor, ponderado in detalles_item:
+                        kwargs_det = {fk_resp_detalle: eval_obj, "pregunta": p}
                         if "valor_ponderado" in columnas_detalle:
-                            promedio = (
-                                DetalleRespuesta.objects.filter(
-                                    **{
-                                        f"{fk_resp_detalle}__campana": campana,
-                                        f"{fk_resp_detalle}__area": area,
-                                    }
-                                ).aggregate(p=Avg("valor_ponderado"))["p"]
-                                or 0
-                            )
-                            if promedio == 0 and detalles_totales:
-                                ultimos = [d.valor_ponderado for d in detalles_totales[-len(preguntas) * lote :]]
-                                promedio = sum(ultimos) / len(ultimos)
-                            puntuacion = round(promedio * 10, 1)
-                        else:
-                            puntuacion = round(random.uniform(20, 82), 1)
-
-                        nivel = (
-                            "Muy alto" if puntuacion >= 75
-                            else "Alto" if puntuacion >= 50
-                            else "Medio" if puntuacion >= 25
-                            else "Bajo"
-                        )
-
-                        filtro_riesgo = {fk_campana_riesgo: campana, "area": area}
-                        if "puesto" in campos_riesgo:
-                            filtro_riesgo["puesto"] = puesto
-
-                        qs_riesgo = ResultadoRiesgo.objects.filter(**filtro_riesgo).order_by("-id")
-                        riesgo_existente = qs_riesgo.first()
-                        if riesgo_existente:
-                            riesgo_existente.puntuacion_riesgo = puntuacion
-                            riesgo_existente.nivel_riesgo = nivel
-                            riesgo_existente.save(update_fields=["puntuacion_riesgo", "nivel_riesgo"])
-                            qs_riesgo.exclude(id=riesgo_existente.id).delete()
-                        else:
-                            ResultadoRiesgo.objects.create(
-                                **filtro_riesgo,
-                                puntuacion_riesgo=puntuacion,
-                                nivel_riesgo=nivel,
-                            )
+                            kwargs_det["valor_ponderado"] = ponderado
+                        for candidato in ("valor_respuesta", "valor", "puntuacion", "respuesta_num"):
+                            if candidato in columnas_detalle:
+                                kwargs_det[candidato] = valor
+                                break
+                        detalles_totales.append(DetalleRespuesta(**kwargs_det))
 
                 DetalleRespuesta.objects.bulk_create(detalles_totales, batch_size=1000)
+
+                actualizados = set()
+                for _, area, _, _, campana, _, puesto, _ in combinaciones:
+                    clave_comb = (campana.id, area.id, puesto.id)
+                    if clave_comb in actualizados or clave_comb not in ponderados_por_comb:
+                        continue
+                    actualizados.add(clave_comb)
+
+                    lista_pond = ponderados_por_comb[clave_comb]
+                    puntuacion = round((sum(lista_pond) / len(lista_pond)) * 10, 1)
+                    nivel = (
+                        "Muy alto" if puntuacion >= 75
+                        else "Alto" if puntuacion >= 50
+                        else "Medio" if puntuacion >= 25
+                        else "Bajo"
+                    )
+
+                    filtro_riesgo = {fk_campana_riesgo: campana, "area": area}
+                    if "puesto" in campos_riesgo:
+                        filtro_riesgo["puesto"] = puesto
+
+                    qs_riesgo = ResultadoRiesgo.objects.filter(**filtro_riesgo).order_by("-id")
+                    riesgo_existente = qs_riesgo.first()
+                    if riesgo_existente:
+                        riesgo_existente.puntuacion_riesgo = puntuacion
+                        riesgo_existente.nivel_riesgo = nivel
+                        riesgo_existente.save(update_fields=["puntuacion_riesgo", "nivel_riesgo"])
+                        qs_riesgo.exclude(id=riesgo_existente.id).delete()
+                    else:
+                        ResultadoRiesgo.objects.create(
+                            **filtro_riesgo,
+                            puntuacion_riesgo=puntuacion,
+                            nivel_riesgo=nivel,
+                        )
 
             for c_id in set(Area.objects.values_list("centro_trabajo_id", flat=True)):
                 if c_id:
@@ -548,9 +553,9 @@ class SimularEncuestasMasivasView(APIView):
                 {
                     "status": "ok",
                     "modo": "variado",
-                    "simulados": total_creados,
+                    "simulados": len(evaluaciones_creadas),
                     "areas_cubiertas": len(areas),
-                    "guias_cubiertas": min(len(guias), 6),
+                    "guias_cubiertas": len(guias),
                 },
                 status=status.HTTP_201_CREATED,
             )
