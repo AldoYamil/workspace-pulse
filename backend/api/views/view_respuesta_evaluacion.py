@@ -394,9 +394,18 @@ class ValidarDominioEncuestaView(APIView):
         )
 
 class SimularEncuestasMasivasView(APIView):
-    permission_classes = [SoloGestion]
+    class SimularEncuestasMasivasView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
 
     def post(self, request):
+        clave = request.data.get("clave_iot") or request.headers.get("X-IoT-Key")
+        if clave != "PULSE-ESP32-2026":
+            return Response(
+                {"detail": "Clave IoT inválida o faltante."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+
         modo = str(request.data.get("modo", "simple")).lower()
         cantidad = min(int(request.data.get("cantidad", 150)), 1000)
 
