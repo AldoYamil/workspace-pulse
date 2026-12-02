@@ -49,10 +49,10 @@ export default function App() {
               <Route path="planes-accion" element={<PlanesAccion />} />
               <Route path="reportes-auditoria" element={<ReportesAuditoria />} />
               <Route path="politicas-prevencion" element={<PoliticasPrevencion />} />
+              <Route path="capacitaciones" element={<Capacitaciones />} />
 
               {/* Solo Administrador y Gerente de RH (coincide con SoloGestion en Django) */}
               <Route element={<ProtectedRoute acceso="gestion" />}>
-                <Route path="capacitaciones" element={<Capacitaciones />} />
                 <Route path="cuestionario" element={<CuestionarioActivo />} />
                 <Route path="alertas" element={<ConfiguracionAlertas />} />
                 <Route path="campanas-evaluacion" element={<CampanasEvaluacion />} />
