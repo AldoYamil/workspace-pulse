@@ -524,10 +524,19 @@ class SimularEncuestasMasivasView(APIView):
                         if "puesto" in campos_riesgo:
                             filtro_riesgo["puesto"] = puesto
 
-                        ResultadoRiesgo.objects.update_or_create(
-                            **filtro_riesgo,
-                            defaults={"puntuacion_riesgo": puntuacion, "nivel_riesgo": nivel},
-                        )
+                        qs_riesgo = ResultadoRiesgo.objects.filter(**filtro_riesgo).order_by("-id")
+                        riesgo_existente = qs_riesgo.first()
+                        if riesgo_existente:
+                            riesgo_existente.puntuacion_riesgo = puntuacion
+                            riesgo_existente.nivel_riesgo = nivel
+                            riesgo_existente.save(update_fields=["puntuacion_riesgo", "nivel_riesgo"])
+                            qs_riesgo.exclude(id=riesgo_existente.id).delete()
+                        else:
+                            ResultadoRiesgo.objects.create(
+                                **filtro_riesgo,
+                                puntuacion_riesgo=puntuacion,
+                                nivel_riesgo=nivel,
+                            )
 
                 DetalleRespuesta.objects.bulk_create(detalles_totales, batch_size=1000)
 
