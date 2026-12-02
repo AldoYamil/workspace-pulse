@@ -394,7 +394,6 @@ class ValidarDominioEncuestaView(APIView):
         )
 
 class SimularEncuestasMasivasView(APIView):
-    class SimularEncuestasMasivasView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
