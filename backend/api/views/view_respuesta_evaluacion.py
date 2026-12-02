@@ -195,6 +195,59 @@ class EncuestaPublicaDetalleView(APIView):
             ],
         }, status=status.HTTP_200_OK)
 
+class ValidarDominioEncuestaView(APIView):
+    authentication_classes = []
+    permission_classes = [AllowAny]
+
+    def post(self, request):
+        token_qr = (request.data.get("token") or "").strip()
+        correo = (request.data.get("correo") or "").strip().lower()
+
+        if not token_qr or "@" not in correo:
+            return Response(
+                {"detail": "Debes ingresar un correo electrónico válido."},
+                status=status.HTTP_400_BAD_REQUEST,
+            )
+
+        touchpoint = (
+            Touchpoint.objects.select_related("centro_trabajo__empresa")
+            .filter(codigo_qr_token=token_qr) 
+            .first()
+        )
+        if not touchpoint or not touchpoint.centro_trabajo:
+            return Response(
+                {"detail": "El enlace o código QR de la encuesta no es válido."},
+                status=status.HTTP_404_NOT_FOUND,
+            )
+
+        empresa = touchpoint.centro_trabajo.empresa
+        dominio_usuario = correo.split("@")[-1]
+
+        dominio_empresa = getattr(empresa, "dominio_correo", None) or getattr(empresa, "dominio", None)
+
+        if not dominio_empresa and getattr(empresa, "email", None) and "@" in empresa.email:
+            dominio_empresa = empresa.email.split("@")[-1].lower()
+
+        if not dominio_empresa or dominio_usuario != dominio_empresa.strip().lower().lstrip("@"):
+            return Response(
+                {"detail": f"Acceso denegado. Usa tu correo institucional (@{dominio_empresa or 'empresa.com'})."},
+                status=status.HTTP_403_FORBIDDEN,
+            )
+        
+        pase_anonimo = signing.dumps(
+            {"empresa_id": empresa.id, "touchpoint_token": token_qr, "anonimo": True},
+            salt="encuesta-nom035-anonima",
+        )
+
+        return Response(
+            {
+                "validado": True,
+                "pase_anonimo": pase_anonimo,
+                "mensaje": "Dominio verificado. Tus respuestas serán 100% anónimas.",
+            },
+            status=status.HTTP_200_OK,
+        )
+
 class ResponderEncuestaPublicaView(APIView):
     """POST /api/v1/encuesta-publica/responder/"""
     authentication_classes = []
@@ -223,9 +276,6 @@ class ResponderEncuestaPublicaView(APIView):
                 status=status.HTTP_403_FORBIDDEN,
             )
 
-        token = request.data.get("token")
-
-    def post(self, request):
         token = request.data.get("token")
         guia_id = request.data.get("guia_id")
         campana_id = request.data.get("campana_id")
@@ -311,14 +361,12 @@ class ResponderEncuestaPublicaView(APIView):
                     valores = [int(i["valor"]) for i in respuestas]
                     puntuacion = round(((sum(valores) / len(valores)) - 1) * 25, 1)
 
-                if puntuacion >= 75:
-                    nivel = "Muy alto"
-                elif puntuacion >= 50:
-                    nivel = "Alto"
-                elif puntuacion >= 25:
-                    nivel = "Medio"
-                else:
-                    nivel = "Bajo"
+                nivel = (
+                    "Muy alto" if puntuacion >= 75
+                    else "Alto" if puntuacion >= 50
+                    else "Medio" if puntuacion >= 25
+                    else "Bajo"
+                )
 
                 filtro_riesgo = {fk_campana_riesgo: campana, "area": area}
                 if "puesto" in campos_riesgo:
@@ -340,86 +388,35 @@ class ResponderEncuestaPublicaView(APIView):
                 {"detail": f"Error al guardar en BD: {exc}"},
                 status=status.HTTP_400_BAD_REQUEST,
             )
-class ValidarDominioEncuestaView(APIView):
-    authentication_classes = []
-    permission_classes = [AllowAny]
 
-    def post(self, request):
-        token_qr = (request.data.get("token") or "").strip()
-        correo = (request.data.get("correo") or "").strip().lower()
-
-        if not token_qr or "@" not in correo:
-            return Response(
-                {"detail": "Debes ingresar un correo electrónico válido."},
-                status=status.HTTP_400_BAD_REQUEST,
-            )
-
-        touchpoint = (
-            Touchpoint.objects.select_related("centro_trabajo__empresa")
-            .filter(codigo_qr_token=token_qr) 
-            .first()
-        )
-        if not touchpoint or not touchpoint.centro_trabajo:
-            return Response(
-                {"detail": "El enlace o código QR de la encuesta no es válido."},
-                status=status.HTTP_404_NOT_FOUND,
-            )
-
-        empresa = touchpoint.centro_trabajo.empresa
-        dominio_usuario = correo.split("@")[-1]
-
-        dominio_empresa = getattr(empresa, "dominio_correo", None) or getattr(empresa, "dominio", None)
-
-        if not dominio_empresa and getattr(empresa, "email", None) and "@" in empresa.email:
-            dominio_empresa = empresa.email.split("@")[-1].lower()
-
-        if not dominio_empresa or dominio_usuario != dominio_empresa.strip().lower().lstrip("@"):
-            return Response(
-                {"detail": f"Acceso denegado. Usa tu correo institucional (@{dominio_empresa or 'empresa.com'})."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
-        
-        pase_anonimo = signing.dumps(
-            {"empresa_id": empresa.id, "touchpoint_token": token_qr, "anonimo": True},
-            salt="encuesta-nom035-anonima",
-        )
-
-        return Response(
-            {
-                "validado": True,
-                "pase_anonimo": pase_anonimo,
-                "mensaje": "Dominio verificado. Tus respuestas serán 100% anónimas.",
-            },
-            status=status.HTTP_200_OK,
-        )
 
 class SimularEncuestasMasivasView(APIView):
     authentication_classes = []
     permission_classes = [AllowAny]
 
     def post(self, request):
-        clave = request.data.get("clave_iot") or request.headers.get("X-IoT-Key")
-        if clave != "PULSE-ESP32-2026":
-            return Response(
-                {"detail": "Clave IoT inválida o faltante."},
-                status=status.HTTP_403_FORBIDDEN,
-            )
+        import traceback
+        try:
+            clave = request.data.get("clave_iot") or request.headers.get("X-IoT-Key")
+            if clave != "PULSE-ESP32-2026":
+                return Response(
+                    {"detail": "Clave IoT inválida o faltante."},
+                    status=status.HTTP_403_FORBIDDEN,
+                )
 
-        modo = str(request.data.get("modo", "simple")).lower()
-        cantidad = min(int(request.data.get("cantidad", 150)), 1000)
+            cantidad = min(int(request.data.get("cantidad", 150)), 1000)
 
-        Area = _m("Area")
-        Pregunta = _m("Pregunta")
-        DetalleRespuesta = _m("DetalleRespuesta")
-        ResultadoRiesgo = _m("ResultadoRiesgo")
-        GuiaReferencia = Pregunta._meta.get_field("guia_referencia").related_model
+            Area = _m("Area")
+            Pregunta = _m("Pregunta")
+            DetalleRespuesta = _m("DetalleRespuesta")
+            ResultadoRiesgo = _m("ResultadoRiesgo")
+            GuiaReferencia = Pregunta._meta.get_field("guia_referencia").related_model
 
-        columnas_detalle = {f.name: f for f in DetalleRespuesta._meta.fields}
-        fk_resp_detalle = "respuesta_evaluacion" if "respuesta_evaluacion" in columnas_detalle else "respuesta"
-        campos_riesgo = {f.name for f in ResultadoRiesgo._meta.get_fields()}
-        fk_campana_riesgo = "campana_evaluacion" if "campana_evaluacion" in campos_riesgo else "campana"
+            columnas_detalle = {f.name: f for f in DetalleRespuesta._meta.fields}
+            fk_resp_detalle = "respuesta_evaluacion" if "respuesta_evaluacion" in columnas_detalle else "respuesta"
+            campos_riesgo = {f.name for f in ResultadoRiesgo._meta.get_fields()}
+            fk_campana_riesgo = "campana_evaluacion" if "campana_evaluacion" in campos_riesgo else "campana"
 
-        if modo == "variado" or request.data.get("variado"):
             areas = list(Area.objects.all())
             guias = list(GuiaReferencia.objects.all())
             if not areas or not guias:
@@ -429,8 +426,8 @@ class SimularEncuestasMasivasView(APIView):
                 )
 
             perfiles_por_area = [
-                ("bajo", [45, 35, 12, 5, 3]),    
-                ("mixto", [22, 28, 25, 15, 10]), 
+                ("bajo", [45, 35, 12, 5, 3]),
+                ("mixto", [22, 28, 25, 15, 10]),
                 ("alto", [8, 12, 22, 33, 25]),
                 ("critico", [3, 7, 15, 35, 40]),
             ]
@@ -460,10 +457,9 @@ class SimularEncuestasMasivasView(APIView):
                         if not campana or not centro or not puesto or not touchpoint:
                             continue
 
-                        lote = max(5, cantidad // max(1, len(areas) * min(len(guias), 6)))
+                        lote = max(1, cantidad // max(1, len(areas) * min(len(guias), 6)))
 
                         for i in range(lote):
-                            # Repartir aleatoriamente en los últimos 175 días (Jun - Nov)
                             dias_atras = random.randint(0, 175)
                             fecha_sim = ahora - timedelta(days=dias_atras)
 
@@ -517,14 +513,12 @@ class SimularEncuestasMasivasView(APIView):
                         else:
                             puntuacion = round(random.uniform(20, 82), 1)
 
-                        if puntuacion >= 75:
-                            nivel = "Muy alto"
-                        elif puntuacion >= 50:
-                            nivel = "Alto"
-                        elif puntuacion >= 25:
-                            nivel = "Medio"
-                        else:
-                            nivel = "Bajo"
+                        nivel = (
+                            "Muy alto" if puntuacion >= 75
+                            else "Alto" if puntuacion >= 50
+                            else "Medio" if puntuacion >= 25
+                            else "Bajo"
+                        )
 
                         filtro_riesgo = {fk_campana_riesgo: campana, "area": area}
                         if "puesto" in campos_riesgo:
@@ -550,4 +544,13 @@ class SimularEncuestasMasivasView(APIView):
                     "guias_cubiertas": min(len(guias), 6),
                 },
                 status=status.HTTP_201_CREATED,
+            )
+        except Exception as exc:
+            return Response(
+                {
+                    "detail": str(exc),
+                    "tipo": type(exc).__name__,
+                    "trace": traceback.format_exc().splitlines()[-4:],
+                },
+                status=status.HTTP_400_BAD_REQUEST,
             )
