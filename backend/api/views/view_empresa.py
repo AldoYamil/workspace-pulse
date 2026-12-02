@@ -6,6 +6,7 @@ from django.db import transaction
 from rest_framework import generics, status
 from rest_framework.permissions import AllowAny
 from rest_framework.response import Response
+from rest_framework.views import APIView
 
 from api.models.empresa_model import Empresa
 from api.serializers import empresa_serializer
