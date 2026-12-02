@@ -1,7 +1,7 @@
 from rest_framework.views import APIView
 from rest_framework.response import Response
 from rest_framework import generics, status
-from accounts.permissions import SoloGestion
+from accounts.permissions import PersonalRH, SoloGestion
 
 from api.serializers import capacitacion_serializer
 from api.models.capacitacion_model import Capacitacion
@@ -24,17 +24,16 @@ def obtener_empresa_id(request):
     )
 
 
-##CREATE
+## CREATE
 class CreateCapacitacionApiView(generics.CreateAPIView):
-    permission_classes = [SoloGestion]
+    permission_classes = [PersonalRH]
     queryset = Capacitacion.objects.all()
     serializer_class = capacitacion_serializer.CreateCapacitacionSerializer
 
 
-##READ
-#List
+## READ
 class ListCapacitacionApiView(APIView):
-    permission_classes = [SoloGestion]
+    permission_classes = [PersonalRH]
 
     def get(self, request):
         empresa_id = obtener_empresa_id(request)
@@ -56,9 +55,8 @@ class ListCapacitacionApiView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-#Detail
 class DetailCapacitacionApiView(APIView):
-    permission_classes = [SoloGestion]
+    permission_classes = [PersonalRH]
 
     def get(self, request, id):
         empresa_id = obtener_empresa_id(request)
@@ -78,15 +76,15 @@ class DetailCapacitacionApiView(APIView):
         return Response(serializer.data, status=status.HTTP_200_OK)
 
 
-##UPDATE
+## UPDATE
 class UpdateCapacitacionApiView(generics.UpdateAPIView):
-    permission_classes = [SoloGestion]
+    permission_classes = [PersonalRH]
     queryset = Capacitacion.objects.all()
     serializer_class = capacitacion_serializer.UpdateCapacitacionSerializer
     lookup_field = 'id'
 
 
-##DELETE
+## DELETE (puedes dejar SoloGestion si solo Gerente/Admin pueden borrar)
 class DeleteCapacitacionApiView(generics.DestroyAPIView):
     permission_classes = [SoloGestion]
     queryset = Capacitacion.objects.all()
