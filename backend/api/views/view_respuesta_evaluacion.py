@@ -14,6 +14,7 @@ from django.utils import timezone
 import random
 from urllib.parse import urlparse, parse_qs
 from django.http import HttpResponse
+import threading
 
 from api.serializers import respuesta_evaluacion_serializer
 from api.models.respuesta_evaluacion_model import Respuesta_evaluacion
@@ -546,9 +547,13 @@ class SimularEncuestasMasivasView(APIView):
                             nivel_riesgo=nivel,
                         )
 
-            for c_id in set(Area.objects.values_list("centro_trabajo_id", flat=True)):
-                if c_id:
-                    evaluar_umbrales(centro_id=c_id)
+            def _recalcular_umbrales(centros_ids):
+                for c_id in centros_ids:
+                    if c_id:
+                        evaluar_umbrales(centro_id=c_id)
+
+            centros_ids = list(set(Area.objects.values_list("centro_trabajo_id", flat=True)))
+            threading.Thread(target=_recalcular_umbrales, args=(centros_ids,), daemon=True).start()
 
             payload = json.dumps(
                 {
