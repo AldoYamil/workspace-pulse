@@ -557,7 +557,7 @@ class SimularEncuestasMasivasView(APIView):
                     "areas_cubiertas": len(areas),
                     "guias_cubiertas": len(guias),
                 },
-                status=status.HTTP_200_CREATED,
+                status=status.HTTP_200_OK,
             )
         except Exception as exc:
             return Response(
