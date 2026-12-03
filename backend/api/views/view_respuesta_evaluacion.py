@@ -13,6 +13,7 @@ from django.core import signing
 from django.utils import timezone
 import random
 from urllib.parse import urlparse, parse_qs
+from django.http import HttpResponse
 
 from api.serializers import respuesta_evaluacion_serializer
 from api.models.respuesta_evaluacion_model import Respuesta_evaluacion
@@ -549,16 +550,19 @@ class SimularEncuestasMasivasView(APIView):
                 if c_id:
                     evaluar_umbrales(centro_id=c_id)
 
-            return Response(
+            payload = json.dumps(
                 {
                     "status": "ok",
                     "modo": "variado",
                     "simulados": len(evaluaciones_creadas),
                     "areas_cubiertas": len(areas),
                     "guias_cubiertas": len(guias),
-                },
-                status=status.HTTP_200_OK,
+                }
             )
+            resp = HttpResponse(payload, content_type="application/json", status=200)
+            resp["Content-Length"] = str(len(payload))
+            return resp
+        
         except Exception as exc:
             return Response(
                 {
