@@ -115,9 +115,12 @@ export default function AdminDashboard() {
       .sort((a, b) => b.riesgo - a.riesgo);
   }, [panelData]);
 
-  // Métricas de campañas reales
+// Métricas de campañas reales
   const metricasCampanas = useMemo(() => {
-    const activas = campanas.filter((c) => String(c.estado || '').toLowerCase().includes('activ')).length;
+    const activas = campanas.filter((c) => {
+      if (typeof c.estado === 'boolean') return c.estado;
+      return String(c.estado || '').toLowerCase().includes('activ');
+    }).length;
     const totalRespuestas = campanas.reduce(
       (acc, c) => acc + Number(c.total_respuestas ?? c.respuestas_count ?? 0),
       0
@@ -128,34 +131,50 @@ export default function AdminDashboard() {
 
   // Tarjetas KPI alimentadas con datos reales
   const kpiData = useMemo(() => {
-    const promedioRiesgo =
-      panelData?.promedio_riesgo !== undefined
-        ? Math.round(Number(panelData.promedio_riesgo))
-        : panelData?.kpis?.promedio_riesgo !== undefined
-          ? Math.round(Number(panelData.kpis.promedio_riesgo))
-          : 0;
+    const rawPromedio =
+      panelData?.indicadores?.riesgo_promedio ??
+      panelData?.promedio_riesgo ??
+      panelData?.kpis?.promedio_riesgo ??
+      0;
+    const promedioRiesgo = Math.round(Number(rawPromedio));
 
     const indiceSalud =
       panelData?.indice_satisfaccion !== undefined
         ? Math.round(Number(panelData.indice_satisfaccion))
         : Math.max(0, 100 - promedioRiesgo);
 
-    const completadas =
+    const completadas = Number(
+      panelData?.indicadores?.encuestas_completadas ??
       panelData?.encuestas_completadas ??
       panelData?.total_evaluaciones ??
-      metricasCampanas.totalRespuestas;
+      metricasCampanas.totalRespuestas
+    );
 
-    const asignadas = panelData?.encuestas_asignadas ?? metricasCampanas.totalAsignados;
+    const totalCampanas = Number(
+      panelData?.indicadores?.total_campanas ??
+      panelData?.total_campanas ??
+      campanas.length
+    );
+
+    const activasCount = Number(
+      panelData?.indicadores?.campanas_activas ??
+      panelData?.campanas_activas ??
+      metricasCampanas.activas
+    );
+
+    const asignadas = Number(panelData?.encuestas_asignadas ?? metricasCampanas.totalAsignados);
 
     const pendientes =
       asignadas > 0
         ? Math.max(0, asignadas - completadas)
-        : metricasCampanas.activas;
+        : activasCount;
 
     const riesgoAlto =
-      panelData?.nivel_alto !== undefined
-        ? Math.round(Number(panelData.nivel_alto))
-        : riskDistribution.find((r) => r.name.toLowerCase().includes('alto'))?.value ?? 0;
+      panelData?.indicadores?.nivel_alto_porcentaje !== undefined
+        ? Math.round(Number(panelData.indicadores.nivel_alto_porcentaje))
+        : panelData?.nivel_alto !== undefined
+          ? Math.round(Number(panelData.nivel_alto))
+          : riskDistribution.find((r) => r.name.toLowerCase().includes('alto'))?.value ?? 0;
 
     return [
       {
@@ -167,7 +186,7 @@ export default function AdminDashboard() {
       {
         title: 'Encuestas Completadas',
         value: loading ? '...' : completadas.toLocaleString('es-MX'),
-        sub: asignadas > 0 ? `de ${asignadas.toLocaleString('es-MX')} asignadas` : `${campanas.length} campaña(s) registrada(s)`,
+        sub: asignadas > 0 ? `de ${asignadas.toLocaleString('es-MX')} asignadas` : `${totalCampanas} campaña(s) registrada(s)`,
         color: '#1E3A5F',
       },
       {
