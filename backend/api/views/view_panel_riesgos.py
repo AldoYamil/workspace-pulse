@@ -23,6 +23,8 @@ from api.models.area_model import Area
 from api.models.centro_trabajo_model import Centro_trabajo
 from api.models.detalle_respuesta_model import DetalleRespuesta
 from api.models.resultado_riesgo_model import ResultadoRiesgo
+from api.models.campana_evaluacion_model import Campana_evaluacion
+from api.models.respuesta_evaluacion_model import Respuesta_evaluacion
 from api.models.usuario_model import Usuario
 
 # Se obtiene por nombre para no depender del nombre del archivo del modelo.
@@ -197,15 +199,42 @@ class PanelRiesgosView(APIView):
 
         promedio_riesgo = resultados.aggregate(p=Avg("puntuacion_riesgo"))["p"]
 
+        qs_campanas = Campana_evaluacion.objects.all()
+        qs_respuestas = Respuesta_evaluacion.objects.all()
+
+        if empresa_id is not None:
+            qs_campanas = qs_campanas.filter(centro_trabajo__empresa_id=empresa_id)
+            qs_respuestas = qs_respuestas.filter(centro_trabajo__empresa_id=empresa_id)
+
+        if centro_id:
+            qs_campanas = qs_campanas.filter(centro_trabajo_id=centro_id)
+            qs_respuestas = qs_respuestas.filter(centro_trabajo_id=centro_id)
+
+        campanas_activas_count = qs_campanas.filter(
+            Q(estado=True) | Q(estado__iexact="Activa")
+        ).count()
+        total_campanas_count = qs_campanas.count()
+        encuestas_completadas_count = qs_respuestas.count()
+
+        promedio_riesgo = resultados.aggregate(p=Avg("puntuacion_riesgo"))["p"]
+        riesgo_prom_val = _redondear(promedio_riesgo) or 0
+
         return Response(
             {
                 "filtros": {"meses": meses, "desde": desde.isoformat()},
+                "promedio_riesgo": riesgo_prom_val,
+                "encuestas_completadas": encuestas_completadas_count,
+                "campanas_activas": campanas_activas_count,
+                "total_campanas": total_campanas_count,
                 "indicadores": {
-                    "riesgo_promedio": _redondear(promedio_riesgo) or 0,
+                    "riesgo_promedio": riesgo_prom_val,
                     "nivel_alto_porcentaje": porcentaje_alto,
                     "factores_evaluados": len(factores),
                     "areas_evaluadas": len(por_area),
                     "total_resultados": total_resultados,
+                    "encuestas_completadas": encuestas_completadas_count,
+                    "campanas_activas": campanas_activas_count,
+                    "total_campanas": total_campanas_count,
                 },
                 "tendencia": tendencia,
                 "distribucion": distribucion,
